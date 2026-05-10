@@ -111,26 +111,30 @@ uint8_t STMPE811_GetTouch(uint16_t *x_out, uint16_t *y_out)
     uint16_t raw_x = (xyz >> 20) & 0x0FFF;   /* 12-bit X */
     uint16_t raw_y = (xyz >>  8) & 0x0FFF;   /* 12-bit Y */
 
-    /* Map raw 12-bit ADC to portrait 240x320 LCD coords.
-     * Empirical mapping for the F429I-DISC1 panel: the touch X axis runs
-     * along the LCD's long (320) edge, the touch Y axis along the short
-     * (240) edge, with the X axis inverted relative to LCD Y.
-     * Tweak the offsets/divisors if the on-screen dot lags the finger. */
-    int32_t lx = (int32_t)raw_y - 360;
-    int32_t ly;
-    if (raw_x <= 3000) ly = 3870 - (int32_t)raw_x;
-    else               ly = 3800 - (int32_t)raw_x;
+    /* Map raw 12-bit ADC to LCD coordinates.
+     * Convention: X = long (320 px) edge, increasing 0 -> 319, not inverted.
+     *             Y = short (240 px) edge.
+     * On this panel raw_y tracks the long edge (X), raw_x the short (Y).
+     * The short-edge raw axis is inverted relative to the LCD,
+     * so we flip raw_x to keep Y monotonic. */
+    int32_t x_long = (int32_t)raw_y - 360;       /* ~0..3340 */
+    int32_t y_short;
+    if (raw_x <= 3000) y_short = 3870 - (int32_t)raw_x;
+    else               y_short = 3800 - (int32_t)raw_x;
 
-    lx /= 11;          /* ~0..240 */
-    ly /= 15;          /* ~0..320 */
+    x_long  /= 11;     /* ~0..320 */
+    y_short /= 15;     /* ~0..240 */
 
-    if (lx < 0)   lx = 0;
-    if (lx > 239) lx = 239;
-    if (ly < 0)   ly = 0;
-    if (ly > 319) ly = 319;
+    if (x_long  < 0)   x_long  = 0;
+    if (x_long  > 319) x_long  = 319;
+    if (y_short < 0)   y_short = 0;
+    if (y_short > 239) y_short = 239;
 
-    *x_out = (uint16_t)lx;
-    *y_out = (uint16_t)ly;
+    // direction
+    x_long = 320 - x_long;
+
+    *x_out = (uint16_t)x_long;
+    *y_out = (uint16_t)y_short;
 
     /* Drain the FIFO so we're ready for the next sample. */
     wr8(REG_FIFO_STA, 0x01);

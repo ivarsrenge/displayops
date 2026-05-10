@@ -13,8 +13,10 @@ extern "C" {
 /* Returns 0 on success, non-zero on bus/ID error. */
 uint8_t STMPE811_Init(I2C_HandleTypeDef *hi2c);
 
-/* Returns 1 if a touch is currently active, with X/Y mapped to 240x320 portrait
- * LCD coordinates. Returns 0 otherwise (X/Y unchanged). */
+/* Returns 1 if a touch is currently active. Coordinate convention:
+ *   X: 0..319 along the LCD's long (320 px) edge, increasing 0 -> X.
+ *   Y: 0..239 along the LCD's short (240 px) edge.
+ * Returns 0 otherwise (X/Y unchanged). */
 uint8_t STMPE811_GetTouch(uint16_t *x, uint16_t *y);
 
 #ifdef __cplusplus

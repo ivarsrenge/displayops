@@ -752,10 +752,13 @@ void StartDefaultTask(void const * argument)
       HAL_GPIO_TogglePin(LD3_GPIO_Port, LD3_Pin);
     }
 
-    /* Paint a white dot wherever the user touches. */
+    /* Paint a white dot wherever the user touches.
+     * Touch convention: tx ∈ 0..319 (long edge), ty ∈ 0..239 (short edge).
+     * Framebuffer is portrait (column 0..239 × row 0..319), so the long-axis
+     * touch coordinate becomes the row and the short-axis becomes the column. */
     uint16_t tx, ty;
     if (STMPE811_GetTouch(&tx, &ty)) {
-      DrawDot(tx, ty, 0xFFFF, 3);
+      DrawDot(ty, tx, 0xFFFF, 3);
     }
 
     osDelay(15);
