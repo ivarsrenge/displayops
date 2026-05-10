@@ -24,6 +24,7 @@
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
 #include "ili9341.h"
+#include "stmpe811.h"
 #include <string.h>
 /* USER CODE END Includes */
 
@@ -87,6 +88,7 @@ void StartDefaultTask(void const * argument);
 
 /* USER CODE BEGIN PFP */
 static void DrawColorBars(void);
+static void DrawDot(uint16_t cx, uint16_t cy, uint16_t color, uint8_t r);
 /* USER CODE END PFP */
 
 /* Private user code ---------------------------------------------------------*/
@@ -141,6 +143,11 @@ int main(void)
 
   /* Initialize the ILI9341 panel into RGB-parallel mode. */
   ILI9341_Init(&hspi5);
+
+  /* Bring up the resistive touchscreen. LD4 lights if init fails. */
+  if (STMPE811_Init(&hi2c3) != 0) {
+    HAL_GPIO_WritePin(LD4_GPIO_Port, LD4_Pin, GPIO_PIN_SET);
+  }
   /* USER CODE END 2 */
 
   /* USER CODE BEGIN RTOS_MUTEX */
@@ -705,6 +712,24 @@ static void DrawColorBars(void)
     }
   }
 }
+
+static void DrawDot(uint16_t cx, uint16_t cy, uint16_t color, uint8_t r)
+{
+  volatile uint16_t *fb = (volatile uint16_t *)LCD_FB_ADDR;
+  int32_t x0 = (int32_t)cx - r;
+  int32_t y0 = (int32_t)cy - r;
+  int32_t x1 = (int32_t)cx + r;
+  int32_t y1 = (int32_t)cy + r;
+  if (x0 < 0) x0 = 0;
+  if (y0 < 0) y0 = 0;
+  if (x1 >= (int32_t)LCD_W) x1 = LCD_W - 1;
+  if (y1 >= (int32_t)LCD_H) y1 = LCD_H - 1;
+  for (int32_t y = y0; y <= y1; ++y) {
+    for (int32_t x = x0; x <= x1; ++x) {
+      fb[y * LCD_W + x] = color;
+    }
+  }
+}
 /* USER CODE END 4 */
 
 /* USER CODE BEGIN Header_StartDefaultTask */
@@ -719,11 +744,22 @@ void StartDefaultTask(void const * argument)
   /* init code for USB_HOST */
   MX_USB_HOST_Init();
   /* USER CODE BEGIN 5 */
-  /* Infinite loop */
+  uint32_t tick = 0;
   for(;;)
   {
-    HAL_GPIO_TogglePin(LD3_GPIO_Port, LD3_Pin);
-    osDelay(500);
+    /* Heartbeat: blink LD3 twice a second. */
+    if ((tick & 0x1F) == 0) {
+      HAL_GPIO_TogglePin(LD3_GPIO_Port, LD3_Pin);
+    }
+
+    /* Paint a white dot wherever the user touches. */
+    uint16_t tx, ty;
+    if (STMPE811_GetTouch(&tx, &ty)) {
+      DrawDot(tx, ty, 0xFFFF, 3);
+    }
+
+    osDelay(15);
+    ++tick;
   }
   /* USER CODE END 5 */
 }
