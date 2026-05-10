@@ -25,6 +25,7 @@
 /* USER CODE BEGIN Includes */
 #include "ili9341.h"
 #include "stmpe811.h"
+#include "user.h"
 #include <string.h>
 /* USER CODE END Includes */
 
@@ -35,10 +36,6 @@
 
 /* Private define ------------------------------------------------------------*/
 /* USER CODE BEGIN PD */
-#define LCD_FB_ADDR        0xD0000000U
-#define LCD_W              240U
-#define LCD_H              320U
-
 #define SDRAM_MR_BURST_LENGTH_2          ((uint16_t)0x0001)
 #define SDRAM_MR_BURST_TYPE_SEQUENTIAL   ((uint16_t)0x0000)
 #define SDRAM_MR_CAS_LATENCY_3           ((uint16_t)0x0030)
@@ -87,8 +84,7 @@ static void MX_USART1_UART_Init(void);
 void StartDefaultTask(void const * argument);
 
 /* USER CODE BEGIN PFP */
-static void DrawColorBars(void);
-static void DrawDot(uint16_t cx, uint16_t cy, uint16_t color, uint8_t r);
+
 /* USER CODE END PFP */
 
 /* Private user code ---------------------------------------------------------*/
@@ -138,16 +134,17 @@ int main(void)
   HAL_GPIO_WritePin(NCS_MEMS_SPI_GPIO_Port, NCS_MEMS_SPI_Pin, GPIO_PIN_SET);
   HAL_GPIO_WritePin(CSX_GPIO_Port, CSX_Pin, GPIO_PIN_SET);
 
-  /* Paint the framebuffer before turning the panel on so the first frame is clean. */
-  DrawColorBars();
+  /* Clear the framebuffer to black before the panel starts scanning it. */
+  memset((void *)0xD0000000U, 0, 240U * 320U * 2U);
 
   /* Initialize the ILI9341 panel into RGB-parallel mode. */
   ILI9341_Init(&hspi5);
 
-  /* Bring up the resistive touchscreen. LD4 lights if init fails. */
-  if (STMPE811_Init(&hi2c3) != 0) {
-    HAL_GPIO_WritePin(LD4_GPIO_Port, LD4_Pin, GPIO_PIN_SET);
-  }
+  /* Bring up the resistive touchscreen. */
+  STMPE811_Init(&hi2c3);
+
+  /* All operational/UI logic lives in user.c. */
+  User_Init();
   /* USER CODE END 2 */
 
   /* USER CODE BEGIN RTOS_MUTEX */
@@ -697,39 +694,7 @@ static void MX_GPIO_Init(void)
 }
 
 /* USER CODE BEGIN 4 */
-static void DrawColorBars(void)
-{
-  /* RGB565 horizontal bars: black, blue, green, cyan, red, magenta, yellow, white. */
-  static const uint16_t bars[8] = {
-      0x0000, 0x001F, 0x07E0, 0x07FF,
-      0xF800, 0xF81F, 0xFFE0, 0xFFFF
-  };
-  volatile uint16_t *fb = (volatile uint16_t *)LCD_FB_ADDR;
-  for (uint32_t y = 0; y < LCD_H; ++y) {
-    uint16_t color = bars[(y * 8U) / LCD_H];
-    for (uint32_t x = 0; x < LCD_W; ++x) {
-      fb[y * LCD_W + x] = color;
-    }
-  }
-}
 
-static void DrawDot(uint16_t cx, uint16_t cy, uint16_t color, uint8_t r)
-{
-  volatile uint16_t *fb = (volatile uint16_t *)LCD_FB_ADDR;
-  int32_t x0 = (int32_t)cx - r;
-  int32_t y0 = (int32_t)cy - r;
-  int32_t x1 = (int32_t)cx + r;
-  int32_t y1 = (int32_t)cy + r;
-  if (x0 < 0) x0 = 0;
-  if (y0 < 0) y0 = 0;
-  if (x1 >= (int32_t)LCD_W) x1 = LCD_W - 1;
-  if (y1 >= (int32_t)LCD_H) y1 = LCD_H - 1;
-  for (int32_t y = y0; y <= y1; ++y) {
-    for (int32_t x = x0; x <= x1; ++x) {
-      fb[y * LCD_W + x] = color;
-    }
-  }
-}
 /* USER CODE END 4 */
 
 /* USER CODE BEGIN Header_StartDefaultTask */
@@ -744,25 +709,12 @@ void StartDefaultTask(void const * argument)
   /* init code for USB_HOST */
   MX_USB_HOST_Init();
   /* USER CODE BEGIN 5 */
-  uint32_t tick = 0;
   for(;;)
   {
-    /* Heartbeat: blink LD3 twice a second. */
-    if ((tick & 0x1F) == 0) {
-      HAL_GPIO_TogglePin(LD3_GPIO_Port, LD3_Pin);
-    }
-
-    /* Paint a white dot wherever the user touches.
-     * Touch convention: tx ∈ 0..319 (long edge), ty ∈ 0..239 (short edge).
-     * Framebuffer is portrait (column 0..239 × row 0..319), so the long-axis
-     * touch coordinate becomes the row and the short-axis becomes the column. */
-    uint16_t tx, ty;
-    if (STMPE811_GetTouch(&tx, &ty)) {
-      DrawDot(ty, tx, 0xFFFF, 3);
-    }
-
+    uint16_t tx = 0, ty = 0;
+    uint8_t  touched = STMPE811_GetTouch(&tx, &ty);
+    User_Tick(tx, ty, touched);
     osDelay(15);
-    ++tick;
   }
   /* USER CODE END 5 */
 }
